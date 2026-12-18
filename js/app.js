@@ -8,6 +8,76 @@
   var qTotal = 0, tTotal = 0;
   LECTURES.forEach(function (l) { qTotal += l.questions.length; tTotal += l.tasks.length; });
 
+  var SCHEMA = DATA.schema || { tables: [], foreignKeys: [] };
+  var schemaByName = {};
+  SCHEMA.tables.forEach(function (t) { schemaByName[t.name] = t; });
+
+  function schemaPanelHtml() {
+    var tables = SCHEMA.tables || [];
+    if (!tables.length) return "";
+    var html = '<details class="schema-panel" id="schemaPanel" open><summary>📊 Схема базы shop_lessons <span class="sch-hint">— таблицы, столбцы, типы и примеры данных. Нажми, чтобы свернуть/развернуть</span></summary><div class="sch-grid">';
+    tables.forEach(function (t) {
+      html += '<div class="sch-table"><div class="sch-title"><b>' + esc(t.name) + '</b><span class="sch-lab">' + esc(t.label || "") +
+        '</span><span class="sch-rows">' + t.rows + ' строк</span></div><ul class="sch-cols">';
+      t.columns.forEach(function (c) {
+        var tags = "";
+        if (c.key === "PRI") tags += ' <span class="kb pk">PK</span>';
+        if (c.key === "MUL") tags += ' <span class="kb fk">FK</span>';
+        if (c.key === "UNI") tags += ' <span class="kb uni">UNI</span>';
+        if (!c.nullable) tags += ' <span class="kb nn">NOT NULL</span>';
+        html += '<li><code>' + esc(c.name) + '</code> <span class="sch-type">' + esc(c.type) + '</span>' + tags + '</li>';
+      });
+      html += '</ul>';
+      if (t.samples && t.samples.length) {
+        html += '<div class="sch-sample"><span class="sch-slabel">Пример строк:</span>';
+        t.samples.forEach(function (row) {
+          html += '<div class="sch-srow">' + row.map(function (v, ci) {
+            var col = t.columns[ci] ? t.columns[ci].name : ("col" + (ci + 1));
+            var val = v === null ? "NULL" : String(v);
+            if (val.length > 36) val = val.slice(0, 35) + "…";
+            return '<span><code>' + esc(col) + '</code>=' + esc(val) + '</span>';
+          }).join(', ') + '</div>';
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+    });
+    html += '</div>';
+    var fks = (SCHEMA.foreignKeys || []).map(function (f) {
+      var m = /FOREIGN KEY \(`([^`]+)`\) REFERENCES `([^`]+)` \(`([^`]+)`\)/.exec(f.text);
+      return m ? f.table + "." + m[1] + " → " + m[2] + "." + m[3] : "";
+    }).filter(Boolean);
+    if (fks.length) html += '<div class="sch-fk"><b>Связи:</b> ' + esc(fks.join(" · ")) + '</div>';
+    html += '<div class="sch-legend">PK — первичный ключ · FK — внешний ключ (ссылка на другую таблицу) · UNI — уникальное значение · NOT NULL — обязательное поле</div></details>';
+    return html;
+  }
+
+  function taskContextHtml(t) {
+    var parts = [];
+    var tables = t.tables || [];
+    if (tables.length) {
+      var colsHtml = tables.map(function (tb) {
+        var info = schemaByName[tb];
+        if (!info) return '<div class="ctx-col"><b>' + esc(tb) + '</b></div>';
+        return '<div class="ctx-col"><b>' + esc(tb) + '</b>: ' + info.columns.map(function (c) { return '<code>' + esc(c.name) + '</code>'; }).join(" ") + '</div>';
+      }).join("");
+      parts.push('<div class="ctx-tables"><span class="ctx-label">Таблицы из условия:</span> ' +
+        tables.map(function (tb) { return '<span class="tchip">' + esc(tb) + '</span>'; }).join(" ") + '</div><div class="ctx-cols">' + colsHtml + '</div>');
+    }
+    if (t.columns && t.columns.length) {
+      parts.push('<div class="ctx-need"><span class="ctx-label">Столбцы из условия:</span> ' +
+        t.columns.map(function (c) { return '<code>' + esc(c) + '</code>'; }).join(" ") + '</div>');
+    }
+    if (t.extra && t.extra.length) {
+      parts.push('<div class="ctx-extra">ℹ️ В задании также упоминаются: ' + t.extra.map(function (c) { return '<code>' + esc(c) + '</code>'; }).join(", ") +
+        '. В базе shop_lessons таких таблиц/столбцов нет — они создаются или описаны в лекции.</div>');
+    }
+    if (!tables.length && !(t.columns && t.columns.length) && t.sql && !(t.extra && t.extra.length)) {
+      parts.push('<div class="ctx-extra">ℹ️ Таблица не указана явно — смотри полную схему выше и условие задания.</div>');
+    }
+    return parts.length ? '<div class="task-ctx">' + parts.join("") + '</div>' : "";
+  }
+
   var KEY = "sqlTrainer.v1";
   var state = loadState();
   var app = document.getElementById("app");
@@ -114,7 +184,7 @@
     var html = "" +
       '<section class="hero">' +
         '<h1>Тренажёр по SQL-лекциям</h1>' +
-        '<p>42 лекции по MySQL: теория с вопросами, практические задания из конца каждой лекции с проверкой и подсказками. Ошибки не страшны — можно пробовать сколько угодно.</p>' +
+        '<p>42 лекции по MySQL: вопросы с проверкой и разбором, практические задания из конца каждой лекции с подсказками и схемой базы shop_lessons рядом. Ошибки не страшны — можно пробовать сколько угодно.</p>' +
         '<div class="stats"><span>📚 ' + LECTURES.length + ' лекций</span><span>❓ ' + qTotal + ' вопросов</span><span>🛠️ ' + tTotal + ' заданий</span></div>' +
         '<div class="actions"><a class="btn light" href="#/l/1.1">Начать с лекции 1.1</a><a class="btn ghost" href="#/exam">Случайный тест</a><a class="btn ghost" href="#/db">База данных</a></div>' +
       '</section>';
@@ -190,21 +260,22 @@
     return {
       mode: "lec", lecId: lec.id,
       items: idxs.map(function (i) { return { lid: lec.id, idx: i }; }),
-      pos: 0, correct: 0, answered: false, selected: null, done: false, fromWrong: []
+      pos: 0, correct: 0, answered: false, selected: null, done: false, orders: {}, wrong: []
     };
   }
   function renderTheory(el, lec) {
     var key = "lec:" + lec.id;
     if (!quizStore[key]) quizStore[key] = makeLecQuiz(lec);
     el.innerHTML = '<div id="quizArea"></div><div id="allQsArea"></div>';
-    renderQuiz(document.getElementById("quizArea"), quizStore[key], {
-      lec: lec,
-      onRestart: function () {
-        quizStore[key] = makeLecQuiz(lec);
-        renderQuiz(document.getElementById("quizArea"), quizStore[key], arguments[0] || {});
-      }
-    });
+    renderQuiz(document.getElementById("quizArea"), quizStore[key], { lec: lec });
     renderAllQuestions(document.getElementById("allQsArea"), lec);
+  }
+
+  function getOrder(quiz, item, q) {
+    var k = item.lid + "#" + item.idx;
+    if (!quiz.orders) quiz.orders = {};
+    if (!quiz.orders[k]) quiz.orders[k] = shuffle(q.opts.map(function (_, i) { return i; }));
+    return quiz.orders[k];
   }
 
   function renderQuiz(root, quiz, ctx) {
@@ -213,26 +284,28 @@
     var item = quiz.items[quiz.pos];
     var lec = byId[item.lid];
     var q = lec.questions[item.idx];
+    var order = getOrder(quiz, item, q);
     var cls = "feedback";
     var fb = "";
     if (quiz.answered) {
       var ok = quiz.selected === q.a;
       cls += " " + (ok ? "good" : "bad");
-      fb = (ok ? "✅ Верно! " : "❌ Неверно. Правильный ответ: <b>" + esc(q.opts[q.a]) + "</b>.") +
-        (q.hint ? '<div class="hintline">' + esc(q.hint) + '</div>' : '');
+      fb = (ok ? "✅ Верно!" : "❌ Неверно. Правильный ответ: <b>" + esc(q.opts[q.a]) + "</b>.") +
+        (q.explain ? '<div class="hintline">' + esc(q.explain) + "</div>" : "");
     }
     var optsHtml = "";
-    q.opts.forEach(function (o, i) {
+    order.forEach(function (oi) {
       var oc = "opt";
       if (quiz.answered) {
-        if (i === q.a) oc += " correct";
-        else if (i === quiz.selected) oc += " wrong";
+        if (oi === q.a) oc += " correct";
+        else if (oi === quiz.selected) oc += " wrong";
       }
-      optsHtml += '<button class="' + oc + '" data-i="' + i + '"' + (quiz.answered ? " disabled" : "") + '>' + esc(o) + "</button>";
+      optsHtml += '<button class="' + oc + '" data-i="' + oi + '"' + (quiz.answered ? " disabled" : "") + '>' + esc(q.opts[oi]) + "</button>";
     });
+    var refHtml = ctx.lec ? "" : (q.ref ? '<div class="qref">' + esc(q.ref) + '</div>' : "");
     root.innerHTML =
-      '<div class="quiz-top"><span>Вопрос ' + (quiz.pos + 1) + " из " + quiz.items.length + '</span><span>Верно: ' + quiz.correct + "</span></div>" +
-      '<div class="qcard"><div class="qtext">' + esc(q.q) + '</div><div class="opts">' + optsHtml + "</div>" +
+      '<div class="quiz-top"><span>Вопрос ' + (quiz.pos + 1) + " из " + quiz.items.length + '</span><span>Верно: ' + quiz.correct + " · ошибок: " + quiz.wrong.length + "</span></div>" +
+      '<div class="qcard">' + refHtml + '<div class="qtext">' + esc(q.q) + '</div><div class="opts">' + optsHtml + "</div>" +
       '<div class="' + cls + (quiz.answered ? " on" : "") + '" id="qf">' + fb + "</div>" +
       '<div class="qactions">' +
         (quiz.answered ? "" : '<button class="btn sm outline" id="hintBtn">Подсказка</button>') +
@@ -245,6 +318,9 @@
         var i = Number(b.getAttribute("data-i"));
         quiz.answered = true; quiz.selected = i;
         if (i === q.a) { quiz.correct++; markQ(item.lid, item.idx); }
+        else if (!quiz.wrong.some(function (w) { return w.lid === item.lid && w.idx === item.idx; })) {
+          quiz.wrong.push({ lid: item.lid, idx: item.idx });
+        }
         renderQuiz(root, quiz, ctx);
       });
     });
@@ -269,6 +345,16 @@
     var title = pct >= 80 ? "Отлично! 🎉" : pct >= 50 ? "Хороший результат 👍" : "Есть над чем поработать 💪";
     var html = '<div class="qcard quiz-result"><h2>' + title + '</h2><p>Верных ответов:</p>' +
       '<div class="score">' + quiz.correct + " / " + n + '</div>';
+    if (quiz.wrong && quiz.wrong.length) {
+      html += '<div class="review"><h3>Разбор ошибок</h3>';
+      quiz.wrong.forEach(function (w, i) {
+        var L = byId[w.lid], Q = L.questions[w.idx];
+        html += '<div class="rv"><div class="rv-q">' + (i + 1) + ". " + esc(Q.q) + (Q.ref ? ' <span class="rv-ref">' + esc(Q.ref) + "</span>" : "") + "</div>" +
+          '<div class="rv-a">Правильный ответ: ' + esc(Q.opts[Q.a]) + "</div>" +
+          (Q.explain ? '<div class="rv-e">' + esc(Q.explain) + "</div>" : "") + "</div>";
+      });
+      html += "</div>";
+    }
     if (ctx.lec && quiz.mode === "lec") {
       html += '<p>Можно пройти ещё раз — вопросы подберутся заново из ' + ctx.lec.questions.length + ' вопросов лекции.</p>' +
         '<div class="actions"><button class="btn" id="againBtn">Ещё вопросы</button><button class="btn outline" id="toPractice">К практике →</button></div>';
@@ -300,7 +386,7 @@
     lec.questions.forEach(function (q, i) {
       html += '<div class="aq"><div class="q">' + (i + 1) + ". " + esc(q.q) + '</div>' +
         '<div class="ans">Правильный ответ: ' + esc(q.opts[q.a]) + "</div>" +
-        (q.hint ? '<div class="hint">' + esc(q.hint) + "</div>" : "") + "</div>";
+        (q.explain ? '<div class="hint">' + esc(q.explain) + "</div>" : "") + "</div>";
     });
     html += "</details>";
     el.innerHTML = html;
@@ -315,7 +401,7 @@
       { code: "B", name: "Часть B", note: "Задания для самостоятельной работы. Их тоже можно проверить: ответь текстом или запросом." },
       { code: "C", name: "Часть C", note: "Задания повышенной сложности." }
     ];
-    var html = "";
+    var html = schemaPanelHtml();
     parts.forEach(function (p) {
       var arr = lec.tasks.filter(function (t) { return t.part === p.code; });
       if (!arr.length) return;
@@ -328,6 +414,7 @@
           '<div class="task-head"><span class="task-num">' + t.n + '</span>' +
           (t.sql ? '<span class="tag sql">SQL</span>' : '<span class="tag">ответ</span>') +
           (done ? '<span class="tag done">✓ выполнено</span>' : "") + "</div>" +
+          taskContextHtml(t) +
           '<div class="task-text">' + esc(t.text) + "</div>" +
           '<textarea class="answer" placeholder="' + (t.sql ? "Напиши SQL-запрос…" : "Напиши ответ…") + '">' + esc(val) + "</textarea>" +
           '<div class="task-actions"><button class="btn sm" data-act="check">Проверить</button><button class="btn sm outline" data-act="hint">Подсказка</button></div>' +
@@ -514,7 +601,7 @@
       l.questions.forEach(function (_, i) { all.push({ lid: l.id, idx: i }); });
     });
     var items = shuffle(all).slice(0, Math.min(15, all.length));
-    quizStore["exam"] = { mode: "exam", items: items, pos: 0, correct: 0, answered: false, selected: null, done: false };
+    quizStore["exam"] = { mode: "exam", items: items, pos: 0, correct: 0, answered: false, selected: null, done: false, orders: {}, wrong: [] };
     var quizArea = document.getElementById("examArea");
     if (quizArea) renderQuiz(quizArea, quizStore["exam"], { onRestart: startExam });
   }
@@ -552,7 +639,7 @@
       '<p class="note warn">Это учебная база: логин и пароль видны всем посетителям сайта, не храни в ней личные данные. Бесплатный инстанс создан на 30 дней (до ' + esc((db.expiresAt || "").slice(0, 10)) + '), потом автоматически удалится. Для своей копии просто импортируй дамп в свой phpMyAdmin.</p>' +
       '<p class="note" style="margin-top:10px">Права у пользователя полные — можно смело тренироваться: CREATE TABLE, DROP, INSERT, UPDATE.</p></div>' +
       '</div>';
-    app.innerHTML = html;
+    app.innerHTML = html + '<div style="margin-top:20px">' + schemaPanelHtml() + '</div>';
     app.querySelectorAll(".copy").forEach(function (b) {
       b.addEventListener("click", function () { copyText(b.getAttribute("data-copy")); });
     });
